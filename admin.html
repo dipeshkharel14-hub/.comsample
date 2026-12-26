@@ -1,0 +1,72 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portfolio Login</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f1;--card:#fff;--fg:#17171b;--line:#8884;--gold:#d4a017}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e12;--card:#18181f;--fg:#eee}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui;background:var(--bg);color:var(--fg)}[hidden]{display:none!important}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}button{cursor:pointer}.gold{background:var(--gold);color:#111;border:0;font-weight:600}
+label{display:block;margin:10px 0;text-transform:capitalize}label>*{display:block;width:100%;margin-top:4px}
+#login{max-width:380px;margin:10vh auto;padding:28px;background:var(--card);border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:18px}
+#app{display:flex;min-height:100vh}aside{width:210px;padding:14px;border-right:1px solid var(--line)}aside button{display:block;width:100%;text-align:left;margin:3px 0;text-transform:capitalize}aside .on{border-color:var(--gold)}
+main{flex:1;padding:18px;min-width:0}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;overflow-wrap:anywhere}article img{width:100%;height:140px;object-fit:cover;border-radius:8px}
+#msg{color:var(--gold);min-height:20px}@media(max-width:640px){#app{display:block}aside{width:auto;border:0}aside button{display:inline-block;width:auto}}
+</style>
+<div id="login"><h2>Welcome back</h2><p>Sign in as Admin or Guest.</p><form id="form"><label>Email<input id="em" type="email" required autocomplete="username"></label>
+<label>Password<input id="pw" type="password" required autocomplete="current-password"></label><label style="text-transform:none"><input id="show" type="checkbox" style="display:inline;width:auto"> Show password</label>
+<button class="gold" style="width:100%">Sign in</button></form><p id="lmsg" role="alert"></p><a href="./" style="color:var(--gold)">← Back to website</a></div>
+<div id="app" hidden><aside><h3>Dashboard</h3><p id="who"></p><nav></nav><button id="site">View website</button><button id="out">Sign out</button></aside>
+<main><h2 id="title"></h2><p id="msg"></p><p><input id="search" placeholder="Search…"> <button id="add" class="gold">+ Add new</button></p><div id="grid"></div></main></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const T={projects:'name url image_url description* category',gallery_images:'title image_url description* collection alt place taken_on',artworks:'title image_url description* category',
+certificates:'title image_url issuer description* verify_url',blog_posts:'title slug link cover_url excerpt* body_html* published_at',videos:'title video_url thumbnail_url description* published_on',
+written_works:'title file_url cover_url description* tag',music_tracks:'title artist audio_url cover_url description*',social_links:'platform url'};
+const $=s=>document.querySelector(s),ready=window.supabase&&window.SB_CONFIG&&!SB_CONFIG.url.includes('YOUR-'),db=ready&&supabase.createClient(SB_CONFIG.url,SB_CONFIG.key);
+let role,current;
+const el=(t,text,p)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;p?.appendChild(e);return e};
+const say=m=>$('#msg').textContent=m,isFile=k=>/(image|cover|thumbnail|audio|video|file)_url/.test(k);
+const open_=async v=>v?.startsWith('private:')?(await db.storage.from('private-media').createSignedUrl(v.slice(8),3600)).data?.signedUrl:v;
+const safe=v=>/^\s*(javascript|data):/i.test(v||'')?'#':v;
+async function start(){if(!ready){$('#lmsg').textContent='Setup needed: put your Supabase URL and anon key in config.js.';return}
+ const{data:{session}}=await db.auth.getSession();if(!session)return;
+ role=(await db.from('user_roles').select('role').maybeSingle()).data?.role;if(!role){$('#lmsg').textContent='This account has no role yet (see setup step 2).';return}
+ $('#login').hidden=true;$('#app').hidden=false;$('#who').textContent=role==='admin'?'Admin · full access':'Guest · view only';
+ const keys=Object.keys(T);if(role==='admin')keys.push('page_editor');
+ $('nav').textContent='';for(const t of keys){const b=el('button',t.replace('_',' '),$('nav'));b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));t==='page_editor'?pages():list(t)}}
+ $('nav button').click()}
+function reset(t,add){current=t;$('#title').textContent=t.replace('_',' ').toUpperCase();$('#grid').textContent='';$('#search').value='';$('#add').hidden=!add;say('Loading…')}
+async function list(t){reset(t,role==='admin');const{data,error}=await db.from(t).select('*').order('sort_order');if(current!==t)return;say(error?error.message:data.length+' items');
+ $('#add').onclick=()=>edit(t,{visibility:'public',sort_order:data?.length||0});
+ for(const r of data||[]){const a=el('article',null,$('#grid')),pic=r.image_url||r.cover_url||r.thumbnail_url;if(pic)open_(pic).then(u=>{const i=el('img');i.src=u;a.prepend(i)});
+  el('h4',r.title||r.name||r.platform,a);el('small',r.visibility,a);el('p',r.description||r.excerpt,a);
+  for(const k of ['url','link','verify_url','video_url','file_url','audio_url'])if(r[k]){const l=el('a','Open '+k.replace('_url','')+' ',a);l.target='_blank';l.style.color='var(--gold)';open_(r[k]).then(u=>l.href=safe(u))}
+  if(role==='admin'){const p=el('p',null,a);el('button','Edit',p).onclick=()=>edit(t,r);el('button','Delete',p).onclick=async()=>{if(!confirm('Delete this item?'))return;const{error}=await db.from(t).delete().eq('id',r.id);error?say(error.message):list(t)}}}}
+function edit(t,r){reset(t,false);say('');const v=el('article',null,$('#grid')),inp={};v.style.gridColumn='1/-1';
+ const field=(k,tag,val)=>{const l=el('label',k.replace('_url',' link').replace('_',' '),v),i=el(tag,null,l);if(tag==='select')for(const o of['public','guest','admin','draft'])el('option',o,i);i.value=val??(k==='collection'?'gallery':'');return inp[k]=i};
+ field('visibility','select',r.visibility);
+ for(const f of T[t].split(' ')){const k=f.replace('*',''),i=field(k,f.endsWith('*')?'textarea':'input',r[k]);
+  if(isFile(k)){const u=el('input',null,i.parentNode);u.type='file';u.onchange=async()=>{const file=u.files[0];if(!file)return;const vis=inp.visibility.value,pub=vis==='public';
+   const path=(pub?'':vis==='guest'?'guest/':'admin/')+crypto.randomUUID()+'.'+file.name.split('.').pop(),b=db.storage.from(pub?'public-media':'private-media');say('Uploading…');
+   const{error}=await b.upload(path,file);if(error)return say(error.message);i.value=pub?b.getPublicUrl(path).data.publicUrl:'private:'+path;say('Uploaded. Press Save.')}}}
+ field('sort_order','input',r.sort_order);
+ el('button','Save',v).onclick=async()=>{const row={};for(const k in inp)row[k]=inp[k].value===''?null:inp[k].value;row.sort_order=+row.sort_order||0;
+  const{error}=r.id?await db.from(t).update(row).eq('id',r.id):await db.from(t).insert(row);error?say(error.message):list(t)};
+ el('button','Cancel',v).onclick=()=>list(t)}
+async function pages(){reset('page_editor',false);
+ const doc=new DOMParser().parseFromString(await(await fetch('index.html')).text(),'text/html');
+ const{data,error}=await db.from('website_settings').select('key,value');if(current!=='page_editor')return;
+ const saved=Object.fromEntries((data||[]).map(r=>[r.key,r.value])),found=new Set();
+ doc.querySelectorAll('a[href]').forEach(e=>{const h=e.getAttribute('href');if(!/^(#|javascript:)/.test(h))found.add('href:'+h)});
+ doc.querySelectorAll('img[src]').forEach(e=>found.add('src:'+e.getAttribute('src')));
+ doc.querySelectorAll('h1,h2,h3,p').forEach(e=>{const x=e.textContent.trim();if(x&&!e.children.length)found.add('text:'+x)});
+ say(error?error.message:found.size+' links, images and texts found. Type a replacement, then Save.');
+ for(const key of found){const i0=key.indexOf(':'),kind=key.slice(0,i0),old=key.slice(i0+1),a=el('article',null,$('#grid'));
+  el('b',{href:'Link',src:'Image',text:'Text'}[kind],a);el('p',old.slice(0,120),a);const i=el(kind==='text'?'textarea':'input',null,a);i.value=saved[key]||'';if(kind==='src'){const f=el('input',null,a);f.type='file';f.accept='image/*';f.onchange=async()=>{const x=f.files[0];if(!x)return;const path='site/'+crypto.randomUUID()+'.'+x.name.split('.').pop(),b=db.storage.from('public-media');say('Uploading…');const{error}=await b.upload(path,x);if(error)return say(error.message);i.value=b.getPublicUrl(path).data.publicUrl;say('Uploaded. Press Save.')}}i.placeholder='New value';i.style.width='100%';
+  el('button','Save',a).onclick=async()=>{const q=i.value.trim()?db.from('website_settings').upsert({key,value:i.value.trim(),visibility:'public'},{onConflict:'key'}):db.from('website_settings').delete().eq('key',key);
+   const{error}=await q;say(error?error.message:'Saved. Refresh the website to see it.')}}}
+$('#search').oninput=e=>{const q=e.target.value.toLowerCase();for(const a of $('#grid').children)a.hidden=!a.textContent.toLowerCase().includes(q)};
+$('#show').onchange=e=>$('#pw').type=e.target.checked?'text':'password';
+$('#form').onsubmit=async e=>{e.preventDefault();if(!ready)return start();$('#lmsg').textContent='Signing in…';const{error}=await db.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});$('#lmsg').textContent=error?error.message:'';if(!error)start()};
+$('#site').onclick=()=>location.href='./';$('#out').onclick=async()=>{await db.auth.signOut();location.reload()};
+start();
+</script>
